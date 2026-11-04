@@ -15,7 +15,7 @@ import { CLOUD_ENABLED } from './cloud/config';
 import { syncAccount } from './cloud/sync';
 import { db } from './db';
 import { hashPassword, randomBytes, toHex, uid, verifyPassword } from './crypto';
-import { DEFAULT_YEAR } from './labels';
+import { academicYearOf } from './year';
 import * as repo from './repo';
 import type { AppMeta, ClassRoom, Role, School, User } from './types';
 import { validatePassword, validateUsername } from './validation';
@@ -126,7 +126,7 @@ export async function runSetup(input: SetupInput): Promise<void> {
       await newUser({ username: t.username, displayName: t.displayName, role: 'teacher', standard: t.standard, section: t.section, password: t.password }),
     );
   }
-  const year = input.year || DEFAULT_YEAR;
+  const year = input.year || academicYearOf();
   const meta: AppMeta = { setupDone: true, years: [year], currentYear: year, createdAt: Date.now() };
   await db.transaction('rw', db.users, db.meta, async () => {
     await db.users.bulkAdd([admin, ...teachers]);
@@ -203,14 +203,15 @@ export async function registerTeacher(input: RegisterInput): Promise<{ user: Use
     // no internet: a device account that goes online at the next login
     user = { ...(await newUser({ username, displayName: input.displayName, role: 'teacher', standard: input.standard, section: input.section.trim(), password: input.password })), pendingPhone: phone };
   }
-  let year = DEFAULT_YEAR;
+  // a new teacher starts in this academic year (June → the next one)
+  const year = academicYearOf();
   const u = user;
   await db.transaction('rw', db.users, db.meta, async () => {
     const meta = await repo.getMeta();
     if (!meta?.setupDone) {
-      await repo.saveMeta({ setupDone: true, years: [DEFAULT_YEAR], currentYear: DEFAULT_YEAR, createdAt: Date.now() });
-    } else {
-      year = meta.currentYear;
+      await repo.saveMeta({ setupDone: true, years: [year], currentYear: year, createdAt: Date.now() });
+    } else if (!meta.years.includes(year)) {
+      await repo.saveMeta({ ...meta, years: [...meta.years, year].sort() });
     }
     const schoolName = input.schoolName?.trim();
     if (schoolName) {
@@ -254,10 +255,22 @@ export class LoginError extends Error {
   }
 }
 
-/** Start a session for an account that has been verified. */
-export async function openSession(user: User, year: string): Promise<AuthState> {
+/**
+ * The year a teacher's session opens in: the newest year the teacher has a
+ * class for (other years are opened from सेटिंग्ज → शैक्षणिक वर्ष); a teacher
+ * without a class yet starts in this academic year.
+ */
+export async function pickYear(user: User): Promise<string> {
+  const years = (await db.classes.where('teacherId').equals(user.id).toArray()).map((c) => c.year).sort();
+  return years.length ? years[years.length - 1] : academicYearOf();
+}
+
+/** Start a session for an account that has been verified (`year`: a year the teacher already has). */
+export async function openSession(user: User, year?: string): Promise<AuthState> {
   const meta = await repo.getMeta();
-  const useYear = meta?.years.includes(year) ? year : (meta?.currentYear ?? DEFAULT_YEAR);
+  let useYear = '';
+  if (year && user.role === 'teacher' && ((await repo.findClass(user.id, year)) || meta?.years.includes(year))) useYear = year;
+  if (!useYear) useYear = user.role === 'teacher' ? await pickYear(user) : (meta?.currentYear ?? academicYearOf());
   const classRoom = user.role === 'teacher' ? await repo.getOrCreateClass(user, useYear) : null;
   const token = toHex(randomBytes(32));
   await db.sessions.put({ token, userId: user.id, year: useYear, createdAt: Date.now(), expiresAt: NO_EXPIRY });
@@ -271,7 +284,7 @@ export async function openSession(user: User, year: string): Promise<AuthState> 
  * data to this device); without internet, the copy kept on this device.
  * The headmaster (admin) account is local to its device.
  */
-export async function login(usernameRaw: string, password: string, year: string): Promise<AuthState> {
+export async function login(usernameRaw: string, password: string, year?: string): Promise<AuthState> {
   const username = usernameRaw.trim().toLowerCase();
   const wait = lockRemainingMs(username);
   if (wait > 0) throw new LoginError(`अनेक चुकीचे प्रयत्न झाले. कृपया ${Math.ceil(wait / 1000)} सेकंदांनी पुन्हा प्रयत्न करा.`);
@@ -325,7 +338,7 @@ export async function login(usernameRaw: string, password: string, year: string)
   return localLogin(local, password, year);
 }
 
-async function localLogin(user: User, password: string, year: string): Promise<AuthState> {
+async function localLogin(user: User, password: string, year?: string): Promise<AuthState> {
   if (!user.active) throw new LoginError('हे खाते बंद केले आहे. कृपया मुख्याध्यापकांशी संपर्क साधा.');
   attempts.delete(user.username);
   if (user.role === 'teacher') rememberPassword(user.id, password);
@@ -349,6 +362,14 @@ export async function restoreSession(): Promise<AuthState | null> {
   }
   const classRoom = user.role === 'teacher' ? await repo.getOrCreateClass(user, s.year) : null;
   return { user, year: s.year, classRoom, token };
+}
+
+/** Open another year of the same account (the current session is replaced). */
+export async function switchSessionYear(state: AuthState, year: string): Promise<AuthState> {
+  if (state.user.role !== 'teacher' || !(await repo.findClass(state.user.id, year))) throw new Error(`सन ${year} चा वर्ग सापडला नाही.`);
+  await db.sessions.delete(state.token);
+  const user = (await repo.getUser(state.user.id)) ?? state.user;
+  return openSession(user, year);
 }
 
 export async function logout(): Promise<void> {

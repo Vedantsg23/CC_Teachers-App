@@ -14,6 +14,7 @@ Usage (device-only mode; the online accounts have e2e/cloud_test.py):
   python3 e2e/e2e_test.py            # BASE_URL=http://localhost:4173/ by default
 Outputs screenshots and PDFs to e2e/out/.
 """
+import datetime
 import os
 import re
 import shutil
@@ -31,6 +32,16 @@ PW2 = re.compile(r'^पासवर्ड पुन्हा( \*)?$')
 STUDENT = 'आरव संजय पाटील'
 STUDENT2 = 'सई महेश देशमुख'
 HEADMASTER = 'श्रीम. सुनंदा पाटील'
+
+
+def next_year(y: str) -> str:
+    s = int(y[:4]) + 1
+    return f'{s}-{(s + 1) % 100:02d}'
+
+
+# the academic year follows the calendar: June starts the next one
+_today = datetime.date.today()
+ACADEMIC_YEAR = next_year(f'{(_today.year if _today.month >= 6 else _today.year - 1) - 1}-00')
 
 # empty space (mm) between the last block of the first report page and the bottom of its body
 FREE_MM_JS = '''() => {
@@ -141,7 +152,7 @@ def main():
 
         # ---------------- setup & login ----------------
         setup(pg)
-        check('default academic year is 2026-27', pg.get_by_text('सन : 2026-27').count() > 0)
+        check(f'default academic year is this academic year ({ACADEMIC_YEAR})', pg.get_by_text(f'सन : {ACADEMIC_YEAR}').count() > 0)
         # teachers create their own accounts (choose standard, then username + password)
         register(pg, 'सातवी', 'ब', 'श्री. राजेश जाधव', 'teacher7', 'pass7777')
         pg.wait_for_selector('main#main', timeout=20000)
@@ -497,6 +508,35 @@ def main():
         expect(mob.get_by_role('dialog', name='मेनू')).to_be_visible()
         shot(mob, 'm-drawer', full=False)
         check('mobile drawer menu opens', True)
+
+        # ---------------- academic year: start the next year, then open the earlier one ----------------
+        nxt = next_year(ACADEMIC_YEAR)
+        login(pg, 'teacher7', 'pass7777')
+        go(pg, '/settings/year')
+        expect(pg.get_by_text('तुमची शैक्षणिक वर्षे')).to_be_visible()
+        check('शैक्षणिक वर्ष: the open year is listed', pg.get_by_test_id(f'year-{ACADEMIC_YEAR}').count() == 1)
+        pg.get_by_label('इयत्ता', exact=True).select_option('8')
+        cb = pg.get_by_label(re.compile('विद्यार्थ्यांची माहिती नवीन वर्गात आणा'))
+        check('moving up a standard brings the students along by default', cb.is_checked())
+        shot(pg, '11-new-year', full=True)
+        pg.get_by_role('button', name=f'सन {nxt} सुरू करा').click()
+        pg.locator('dialog[open]').get_by_role('button', name='नवीन वर्ष सुरू करा').click()
+        expect(pg.get_by_text(f'सन {nxt} सुरू झाले.')).to_be_visible()
+        expect(pg.locator('aside').get_by_text(f'सन {nxt}')).to_be_visible()
+        check(f'new year {nxt} opens as इयत्ता ८ वी', pg.get_by_text('इयत्ता ८ वी').count() > 0)
+        go(pg, '/students')
+        expect(pg.get_by_text(STUDENT, exact=True)).to_be_visible()
+        go(pg, '/formative?term=1&subject=marathi')
+        pg.get_by_role('radio', name='तक्ता').click()
+        check('the students came along to the new year, with empty marks', pg.get_by_label(f'{STUDENT} — उपक्रम (कमाल 5)').input_value() == '')
+        go(pg, '/settings/year')
+        pg.get_by_test_id(f'year-{ACADEMIC_YEAR}').get_by_role('button', name='हे वर्ष उघडा').click()
+        expect(pg.get_by_text(f'सन {ACADEMIC_YEAR} उघडले.')).to_be_visible()
+        expect(pg.locator('aside').get_by_text(f'सन {ACADEMIC_YEAR}')).to_be_visible()
+        check(f'the earlier year {ACADEMIC_YEAR} opens again as इयत्ता ७ वी', pg.get_by_text('इयत्ता ७ वी').count() > 0)
+        go(pg, '/formative?term=1&subject=marathi')
+        pg.get_by_role('radio', name='तक्ता').click()
+        check('… and its marks are still there', pg.get_by_label(f'{STUDENT} — उपक्रम (कमाल 5)').input_value() == '5')
         ctx.close()
 
     shutil.rmtree(profile, ignore_errors=True)

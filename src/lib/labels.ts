@@ -1,9 +1,11 @@
 /** Central Marathi labels and constants. Keep all teacher-facing wording here. */
 import type { Gender, Period, RemarkCategory, SpecialArea, Term } from './types';
+import { academicYearOf } from './year';
 
 export const APP_NAME = 'CCE नोंदवही';
 export const APP_TITLE = 'सातत्यपूर्ण सर्वंकष मूल्यमापन';
-export const DEFAULT_YEAR = '2026-27';
+/** This academic year when the app started (June → the next year); see year.ts. */
+export const DEFAULT_YEAR = academicYearOf();
 export const APP_VERSION = '1.0.0';
 
 export const L = {

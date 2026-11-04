@@ -3,6 +3,7 @@ import { isIOS, promptInstall, usePwa } from '../../app/pwa';
 import { useSession } from '../../app/session';
 import { login, LoginError, openSession, registerTeacher, RegisterError, type AuthState, type RegisterInput } from '../../lib/auth';
 import { APP_NAME, APP_TITLE, SECTIONS, STANDARD_WORDS } from '../../lib/labels';
+import { academicYearOf } from '../../lib/year';
 import { Icon } from '../../components/Icon';
 import { NetworkBadge } from '../../components/layout/AppShell';
 import { useFeedback } from '../../components/feedback';
@@ -92,7 +93,7 @@ function StandardPicker({ value, onChange, error }: { value: number; onChange: (
 }
 
 function RegisterForm({ onDone, onLogin, showLoginLink }: { onDone: (a: AuthState, online: boolean) => void; onLogin: () => void; showLoginLink: boolean }) {
-  const { school, meta } = useSession();
+  const { school } = useSession();
   const [f, setF] = useState<RegisterInput>({ standard: 0, section: 'अ', displayName: '', username: '', password: '', confirm: '', phone: '', schoolName: '' });
   const [errors, setErrors] = useState<Partial<Record<keyof RegisterInput, string>>>({});
   const [err, setErr] = useState('');
@@ -111,7 +112,7 @@ function RegisterForm({ onDone, onLogin, showLoginLink }: { onDone: (a: AuthStat
         setBusy(true);
         try {
           const r = await registerTeacher(f);
-          onDone(await openSession(r.user, meta.currentYear), r.online);
+          onDone(await openSession(r.user), r.online);
         } catch (x) {
           if (x instanceof RegisterError && x.field) setErrors({ [x.field]: x.message });
           else setErr(x instanceof Error ? x.message : 'खाते तयार करताना अडचण आली.');
@@ -165,14 +166,13 @@ function RegisterForm({ onDone, onLogin, showLoginLink }: { onDone: (a: AuthStat
 }
 
 export function LoginPage({ firstRun = false }: { firstRun?: boolean }) {
-  const { meta, school, signedIn } = useSession();
+  const { school, signedIn } = useSession();
   const { toast } = useFeedback();
   // the same account opens on any device, so a new device starts at लॉगिन too
   const [mode, setMode] = useState<'login' | 'register' | 'school' | 'recover'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
-  const [year, setYear] = useState(meta.currentYear);
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -192,7 +192,7 @@ export function LoginPage({ firstRun = false }: { firstRun?: boolean }) {
             </div>
           </div>
           <h1 className="mt-6 font-display text-[40px] leading-[1.15] sm:text-[52px] lg:text-[60px]">{APP_TITLE}</h1>
-          <p className="mt-4 text-[22px] font-semibold tracking-wide text-[#f6d38b]">सन : {year}</p>
+          <p className="mt-4 text-[22px] font-semibold tracking-wide text-[#f6d38b]">सन : {academicYearOf()}</p>
           <p className="mt-6 max-w-md text-[15.5px] text-white/75">
             {APP_NAME} — आकारिक व संकलित नोंदी, वर्णनात्मक नोंदी, उपस्थिती, प्रगती कार्ड, निकाल आणि शाळा सोडल्याचा दाखला एकाच ठिकाणी. इंटरनेटशिवायही चालते.
           </p>
@@ -258,7 +258,7 @@ export function LoginPage({ firstRun = false }: { firstRun?: boolean }) {
                   setBusy(true);
                   setInfo('');
                   try {
-                    const st = await login(username, password, year);
+                    const st = await login(username, password);
                     signedIn(st);
                   } catch (x) {
                     setErr(x instanceof LoginError ? x.message : 'लॉगिन करताना अडचण आली.');
@@ -306,20 +306,6 @@ export function LoginPage({ firstRun = false }: { firstRun?: boolean }) {
                     </button>
                   </div>
                 </div>
-                {meta.years.length > 1 ? (
-                  <div>
-                    <label htmlFor="login-year" className="mb-1 block text-[14px] font-semibold">
-                      सन निवडा
-                    </label>
-                    <select id="login-year" className="field-input" value={year} onChange={(e) => setYear(e.target.value)}>
-                      {meta.years.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : null}
                 {info ? <Notice kind="ok">{info}</Notice> : null}
                 {err ? <Notice kind="error">{err}</Notice> : null}
                 <Button type="submit" variant="primary" loading={busy} className="w-full text-[17px]">

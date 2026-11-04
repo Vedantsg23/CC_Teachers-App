@@ -22,6 +22,8 @@ interface SessionCtx {
   signedIn: (a: auth.AuthState) => void;
   signOut: () => Promise<void>;
   reloadAll: () => Promise<void>;
+  /** Open another academic year of this teacher (its class must exist). */
+  switchYear: (year: string) => Promise<void>;
 }
 
 const Ctx = createContext<SessionCtx | null>(null);
@@ -82,6 +84,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     window.location.hash = '#/';
   }, [authState]);
 
+  const switchYear = useCallback(
+    async (year: string) => {
+      if (!authState) return;
+      const next = await auth.switchSessionYear(authState, year);
+      setAuth(next);
+    },
+    [authState],
+  );
+
   // If the account was disabled or the session row removed elsewhere, sign out.
   useEffect(() => {
     if (authState && liveUser === undefined) return; // still loading
@@ -124,7 +135,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const user = liveUser ?? authState?.user ?? null;
   const scope = useMemo(() => (cls && user ? { classId: cls.id, userId: user.id } : null), [cls, user]);
 
-  const value: SessionCtx = { phase, meta, school, auth: authState, user, cls, scope, signedIn, signOut, reloadAll };
+  const value: SessionCtx = { phase, meta, school, auth: authState, user, cls, scope, signedIn, signOut, reloadAll, switchYear };
 
   if (error) {
     return (

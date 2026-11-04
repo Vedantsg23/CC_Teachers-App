@@ -6,6 +6,7 @@ import { APP_NAME, standardOrdinal } from '../../lib/labels';
 import { useSaveStatus } from '../../lib/saveStatus';
 import { Icon, type IconName } from '../Icon';
 import { CloudBadge, LinkBanner } from '../CloudStatus';
+import { YearBanner } from '../YearBanner';
 import { useFeedback } from '../feedback';
 import { ChangePasswordModal } from '../../features/auth/ChangePassword';
 
@@ -136,6 +137,11 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
           <div className="text-[13px] text-white/75">
             {user?.role === 'admin' ? 'मुख्याध्यापक / प्रशासक' : cls ? `इयत्ता ${standardOrdinal(cls.standard)} — तुकडी ${cls.section}` : ''}
             <span className="ml-1.5">सन {auth?.year}</span>
+            {user?.role === 'teacher' ? (
+              <NavLink to="/settings/year" onClick={onNavigate} className="ml-2 font-semibold text-[#f6d38b] underline underline-offset-2">
+                बदला
+              </NavLink>
+            ) : null}
           </div>
         </div>
       </div>
@@ -253,6 +259,7 @@ export function AppShell() {
 
       <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-[1240px] px-3 pt-4 pb-24 outline-none sm:px-5 md:pt-6">
         <LinkBanner />
+        <YearBanner />
         <Outlet />
       </main>
       {user?.mustChangePassword ? <ChangePasswordModal forced /> : null}

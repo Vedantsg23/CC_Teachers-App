@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../src/lib/db';
 import { login, registerTeacher, RegisterError, runSetup, type RegisterInput } from '../src/lib/auth';
 import * as repo from '../src/lib/repo';
+import { academicYearOf } from '../src/lib/year';
 
 class MemStorage {
   private m = new Map<string, string>();
@@ -40,7 +41,7 @@ describe('teacher self-registration', () => {
     expect(u.pendingPhone).toBe('9876543210'); // goes online at the next login with internet
     const meta = await repo.getMeta();
     expect(meta?.setupDone).toBe(true);
-    expect(meta?.currentYear).toBe('2026-27');
+    expect(meta?.currentYear).toBe(academicYearOf()); // the year follows the calendar (June → next)
     expect((await repo.getSchool()).name).toBe('नमुना प्राथमिक शाळा');
     const st = await login('shinde6', 'pass6666', '2026-27');
     expect(st.classRoom?.standard).toBe(6);

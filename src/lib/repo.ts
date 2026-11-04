@@ -191,6 +191,89 @@ export async function getOrCreateClass(teacher: User, year: string): Promise<Cla
   return cls;
 }
 
+/* ------------------------------------------------------------------ */
+/* Academic years (सन)                                                  */
+/* ------------------------------------------------------------------ */
+
+export class YearExistsError extends Error {
+  constructor(year: string) {
+    super(`सन ${year} आधीच सुरू केले आहे — ते “हे वर्ष उघडा” ने उघडा.`);
+    this.name = 'YearExistsError';
+  }
+}
+
+export interface TeacherYear {
+  year: string;
+  classId: string;
+  standard: number;
+  section: string;
+  students: number;
+}
+
+/** The teacher's classes, newest year first, with the number of students in each. */
+export async function teacherYears(teacherId: string): Promise<TeacherYear[]> {
+  const classes = await db.classes.where('teacherId').equals(teacherId).toArray();
+  const out: TeacherYear[] = [];
+  for (const c of classes) {
+    const students = await db.students.where('classId').equals(c.id).filter((s) => s.status !== 'left').count();
+    out.push({ year: c.year, classId: c.id, standard: c.standard, section: c.section, students });
+  }
+  return out.sort((a, b) => b.year.localeCompare(a.year));
+}
+
+export interface NewYearInput {
+  year: string;
+  standard: number;
+  section: string;
+  /** Bring the students (their details only) of this earlier class of the teacher. */
+  copyStudentsFrom?: string;
+}
+
+/** A student's details carried into a new year: a new record without marks, health or leaving details. */
+export function carryStudent(s: Student, classId: string, t = now()): Student {
+  return { ...s, id: uid(), classId, status: 'active', leaving: null, health: undefined, photo: '', createdAt: t, updatedAt: t };
+}
+
+/**
+ * Start a new academic year: the teacher's class for `year` (इयत्ता and तुकडी
+ * as chosen), optionally with last year's students. Marks, attendance and
+ * remarks start empty; every earlier year stays as it was.
+ */
+export async function startNewYear(teacher: User, input: NewYearInput): Promise<ClassRoom> {
+  if (teacher.role !== 'teacher') throw new AccessError();
+  if (!/^\d{4}-\d{2}$/.test(input.year)) throw new Error('सन 2027-28 या स्वरूपात निवडा.');
+  if (!(input.standard >= 1 && input.standard <= 8)) throw new Error('कृपया इयत्ता निवडा.');
+  if (await findClass(teacher.id, input.year)) throw new YearExistsError(input.year);
+  const mine = await db.classes.where('teacherId').equals(teacher.id).toArray();
+  const from = input.copyStudentsFrom ? mine.find((c) => c.id === input.copyStudentsFrom) : undefined;
+  if (input.copyStudentsFrom && !from) throw new AccessError();
+  const newest = (list: ClassRoom[]) => [...list].sort((a, b) => b.year.localeCompare(a.year))[0];
+  const sameStd = newest(mine.filter((c) => c.standard === input.standard));
+  const latest = newest(mine);
+  // same इयत्ता as before: its subjects and भारांश; otherwise the defaults for the new इयत्ता,
+  // keeping the teacher's श्रेणी, निकाल and अहवाल settings
+  let config: ClassConfig;
+  if (sameStd) config = structuredClone(sameStd.config);
+  else {
+    config = defaultConfig(input.standard);
+    if (latest) config = { ...config, grades: structuredClone(latest.config.grades), result: structuredClone(latest.config.result), report: structuredClone(latest.config.report) };
+  }
+  const t = now();
+  const cls: ClassRoom = { id: uid(), year: input.year, teacherId: teacher.id, standard: input.standard, section: input.section.trim() || 'अ', config, createdAt: t, updatedAt: t };
+  await db.transaction('rw', db.classes, db.students, db.meta, async () => {
+    await db.classes.add(cls);
+    if (from) {
+      const list = await db.students.where('classId').equals(from.id).toArray();
+      const carry = list.filter((s) => s.status !== 'left' && !s.demo).map((s) => carryStudent(s, cls.id, t));
+      if (carry.length) await db.students.bulkAdd(carry);
+    }
+    const meta = await getMeta();
+    if (meta && !meta.years.includes(input.year)) await saveMeta({ ...meta, years: [...meta.years, input.year].sort() });
+  });
+  await seedLibrary({ classId: cls.id, userId: teacher.id }, (sameStd ?? from ?? latest)?.id);
+  return cls;
+}
+
 export async function getClass(scope: Scope): Promise<ClassRoom> {
   assertScope(scope);
   const c = await db.classes.get(scope.classId);

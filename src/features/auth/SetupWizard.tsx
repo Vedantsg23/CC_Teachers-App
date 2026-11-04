@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useSession } from '../../app/session';
 import { runSetup } from '../../lib/auth';
-import { APP_NAME, DEFAULT_YEAR } from '../../lib/labels';
+import { APP_NAME } from '../../lib/labels';
+import { academicYearOf } from '../../lib/year';
 import * as repo from '../../lib/repo';
 import type { School } from '../../lib/types';
 import { validatePassword, validateUdise } from '../../lib/validation';
@@ -46,7 +47,7 @@ export function SetupWizard({ onCancel }: { onCancel: () => void }) {
     setBusy(true);
     setFatal('');
     try {
-      await runSetup({ school: { ...school, name: school.name.trim(), headmaster: school.headmaster.trim() }, year: DEFAULT_YEAR, adminPassword: adminPw, teachers: [] });
+      await runSetup({ school: { ...school, name: school.name.trim(), headmaster: school.headmaster.trim() }, year: academicYearOf(), adminPassword: adminPw, teachers: [] });
       await reloadAll();
     } catch (x) {
       setFatal(x instanceof Error ? x.message : String(x));
@@ -61,7 +62,7 @@ export function SetupWizard({ onCancel }: { onCancel: () => void }) {
         <div className="mx-auto max-w-3xl">
           <p className="text-[15px] text-white/75">शाळेची मांडणी (मुख्याध्यापक)</p>
           <h1 className="mt-1 font-display text-[34px] leading-tight">{APP_NAME}</h1>
-          <p className="mt-1 text-[20px] font-semibold text-[#f6d38b]">सन : {DEFAULT_YEAR}</p>
+          <p className="mt-1 text-[20px] font-semibold text-[#f6d38b]">सन : {academicYearOf()}</p>
         </div>
       </div>
       <div className="mx-auto max-w-3xl px-3 py-6 sm:px-6">

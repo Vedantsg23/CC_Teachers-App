@@ -7,7 +7,7 @@
  */
 import { db } from '../db';
 import { hashPassword, verifyPassword } from '../crypto';
-import { DEFAULT_YEAR } from '../labels';
+import { academicYearOf } from '../year';
 import * as repo from '../repo';
 import type { User } from '../types';
 import { api, CloudError, type CloudAccount } from './api';
@@ -76,7 +76,7 @@ export async function adoptAccount(account: CloudAccount, token: string, passwor
     const st = await db.syncState.get(account.id);
     await db.syncState.put({ acct: account.id, token, cursor: st?.cursor ?? 0, lastSyncAt: st?.lastSyncAt ?? null, lastError: '', profileDirty: st?.profileDirty });
     const meta = await repo.getMeta();
-    if (!meta?.setupDone) await repo.saveMeta({ setupDone: true, years: [DEFAULT_YEAR], currentYear: DEFAULT_YEAR, createdAt: t });
+    if (!meta?.setupDone) await repo.saveMeta({ setupDone: true, years: [academicYearOf()], currentYear: academicYearOf(), createdAt: t });
   });
   return user;
 }

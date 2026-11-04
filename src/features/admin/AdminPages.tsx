@@ -6,7 +6,7 @@ import { backupFileName, BackupError, exportAll, parseBackup, restoreAll, serial
 import { canEncrypt } from '../../lib/crypto';
 import { db } from '../../lib/db';
 import { defaultLcTemplate } from '../../lib/defaults';
-import { isValidYear, nextYear, todayIso } from '../../lib/format';
+import { todayIso } from '../../lib/format';
 import { SECTIONS, STANDARD_WORDS, standardLabel } from '../../lib/labels';
 import * as repo from '../../lib/repo';
 import { track } from '../../lib/saveStatus';
@@ -25,7 +25,6 @@ function SchoolAdmin() {
   const { school, meta } = useSession();
   const { toast } = useFeedback();
   const [s, setS] = useState<School>(school);
-  const [newYear, setNewYear] = useState(nextYear(meta.years[meta.years.length - 1] ?? meta.currentYear));
   useEffect(() => setS(school), [school]);
   const udiseErr = validateUdise(s.udise);
   const teachers = useLiveQuery(() => db.users.where('role').equals('teacher').count(), []);
@@ -69,32 +68,12 @@ function SchoolAdmin() {
         </div>
       </Panel>
       <Panel title="शैक्षणिक वर्ष">
-        <p className="mb-3 text-[15px]">
-          सध्याचे वर्ष: <b>{meta.currentYear}</b> — उपलब्ध: {meta.years.join(', ')}
+        <p className="text-[15px]">
+          या उपकरणावरील वर्षे: <b>{meta.years.join(', ')}</b>
         </p>
-        <div className="flex flex-wrap items-end gap-2">
-          <SelectField
-            label="डीफॉल्ट वर्ष"
-            value={meta.currentYear}
-            onChange={async (v) => {
-              await track(repo.saveMeta({ ...meta, currentYear: v }));
-              toast(`डीफॉल्ट वर्ष ${v} केले.`);
-            }}
-            options={meta.years.map((y) => ({ value: y, label: y }))}
-          />
-          <TextField label="नवीन वर्ष जोडा" value={newYear} onChange={setNewYear} placeholder="2027-28" />
-          <Button
-            icon="plus"
-            onClick={async () => {
-              if (!isValidYear(newYear)) return toast('वर्ष 2027-28 या स्वरूपात लिहा.', 'error');
-              if (meta.years.includes(newYear)) return toast('हे वर्ष आधीच आहे.', 'error');
-              await track(repo.saveMeta({ ...meta, years: [...meta.years, newYear].sort() }));
-              toast(`${newYear} जोडले. शिक्षक लॉगिन करताना हे वर्ष निवडू शकतील; नवीन वर्षाचा वर्ग आपोआप तयार होईल.`);
-            }}
-          >
-            जोडा
-          </Button>
-        </div>
+        <p className="mt-2 text-[14.5px] text-muted">
+          प्रत्येक शिक्षक आपल्या “सेटिंग्ज → शैक्षणिक वर्ष (सन)” मधून नवीन वर्ष सुरू करतात व मागील वर्ष उघडतात; हवे असल्यास मागील वर्षाचे विद्यार्थी नवीन वर्गात आणता येतात. जूनमध्ये नवीन वर्ष सुरू झाल्यावर ॲप तशी सूचना दाखवते.
+        </p>
       </Panel>
     </div>
   );

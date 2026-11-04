@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { promptInstall, requestPersistentStorage, storageInfo, usePwa } from '../../app/pwa';
 import { useClassBundle } from '../../app/data';
-import { useSession, useTeacher } from '../../app/session';
+import { useTeacher } from '../../app/session';
 import { backupFileName, exportClass, parseBackup, restoreClass, serializeBackup, BackupError, type ClassBackup } from '../../lib/backup';
 import { sumTools } from '../../lib/calc';
 import { canEncrypt, uid } from '../../lib/crypto';
@@ -28,9 +28,11 @@ import { markProfileDirty, syncAccount, useSyncStatus } from '../../lib/cloud/sy
 import { ChangePasswordForm } from '../auth/ChangePassword';
 import { InstallHint } from '../auth/LoginPage';
 import { COLUMN_WIDTHS, studentsToRows } from '../students/studentSheet';
+import { YearSection } from './YearSection';
 
 const SECTIONS_LIST: { key: string; title: string; icon: IconName; desc: string }[] = [
   { key: 'class', title: 'वर्ग व शाळेची माहिती', icon: 'school', desc: 'तुकडी, वर्गशिक्षकाचे नाव, शाळेचे नाव, UDISE' },
+  { key: 'year', title: 'शैक्षणिक वर्ष (सन)', icon: 'calendar', desc: 'सन बदला, नवीन वर्ष सुरू करा, मागील वर्षाचे विद्यार्थी आणा' },
   { key: 'subjects', title: 'विषय', icon: 'book', desc: 'विषय जोडा, नावे बदला, क्रम बदला' },
   { key: 'weights', title: 'भारांश (गुण विभागणी)', icon: 'formative', desc: 'आकारिक साधने व संकलित भागांचे कमाल गुण' },
   { key: 'grades', title: 'श्रेणी नियम', icon: 'bars', desc: 'टक्केवारीनुसार श्रेणी (अ-1 … इ-2)' },
@@ -38,7 +40,7 @@ const SECTIONS_LIST: { key: string; title: string; icon: IconName; desc: string 
   { key: 'remarks', title: 'वर्णनात्मक नोंद संच', icon: 'remarks', desc: 'ड्रॉपडाऊनमधील तयार नोंदी' },
   { key: 'report', title: 'अहवाल / PDF', icon: 'printer', desc: 'स्वाक्षरीची नावे, पृष्ठ क्रमांक' },
   { key: 'backup', title: 'डेटा बॅकअप', icon: 'database', desc: 'बॅकअप, पुनर्संचयित, Excel निर्यात' },
-  { key: 'account', title: 'खाते व पासवर्ड', icon: 'key', desc: 'पासवर्ड बदला, शैक्षणिक वर्ष' },
+  { key: 'account', title: 'खाते व पासवर्ड', icon: 'key', desc: 'पासवर्ड बदला, ऑनलाइन खाते, मोबाईल नंबर' },
   { key: 'app', title: 'ॲप व साठवण', icon: 'install', desc: 'ऑफलाइन, स्थापना, नमुना माहिती' },
 ];
 
@@ -688,7 +690,6 @@ function OnlineAccount() {
 
 function AccountSection() {
   const { user, cls } = useTeacher();
-  const { meta } = useSession();
   return (
     <div className="grid gap-4">
       <OnlineAccount />
@@ -702,7 +703,10 @@ function AccountSection() {
           </dd>
           <dt className="text-muted">सन</dt>
           <dd>
-            {cls.year} {meta.years.length > 1 ? <span className="text-muted">(दुसरे वर्ष निवडण्यासाठी बाहेर पडून पुन्हा लॉगिन करा)</span> : null}
+            {cls.year}{' '}
+            <Link to="/settings/year" className="font-semibold text-ink underline underline-offset-4">
+              सन बदला / नवीन वर्ष
+            </Link>
           </dd>
         </dl>
         <h3 className="mb-2 font-semibold text-ink-deep">पासवर्ड बदला</h3>
@@ -817,6 +821,7 @@ const SECTION_COMPONENTS: Record<string, () => ReactNode> = {
   report: () => <ReportSection />,
   backup: () => <BackupSection />,
   account: () => <AccountSection />,
+  year: () => <YearSection />,
   app: () => <AppSection />,
 };
 
