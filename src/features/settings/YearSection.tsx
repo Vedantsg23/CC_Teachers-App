@@ -10,7 +10,7 @@ import { useSession, useTeacher } from '../../app/session';
 import { SECTIONS, standardLabel, STANDARD_WORDS } from '../../lib/labels';
 import * as repo from '../../lib/repo';
 import { track } from '../../lib/saveStatus';
-import { academicYearOf, startableYears, yearFromStart, yearStart } from '../../lib/year';
+import { academicYearOf, startableYears, yearFromStart, yearStart, YEARS_AHEAD } from '../../lib/year';
 import { useFeedback } from '../../components/feedback';
 import { Button, Checkbox, Notice, Panel, SelectField } from '../../components/ui';
 
@@ -108,6 +108,9 @@ function NewYearForm({ existing, count }: { existing: string[]; count: number })
 
   return (
     <Panel title="नवीन शैक्षणिक वर्ष सुरू करा">
+      <p className="mb-4 text-[14.5px] text-muted" data-testid="years-no-limit">
+        ॲप दर वर्षी वापरता येते — {yearFromStart(latest + 1)}, {yearFromStart(latest + 2)}, {yearFromStart(latest + 3)} … असे पुढील प्रत्येक सन सुरू करता येते, वर्षांना शेवट नाही. यादीत पुढील {YEARS_AHEAD} वर्षे दिसतात व नवीन वर्ष सुरू केल्यावर यादी पुढे सरकते. दर वर्षी जूनमध्ये ॲप नवीन वर्ष सुरू करण्याची सूचना देते.
+      </p>
       <div className="grid gap-4 sm:grid-cols-3">
         <SelectField label="सन" value={year} onChange={setYear} options={options.map((y) => ({ value: y, label: `सन ${y}` }))} />
         <SelectField

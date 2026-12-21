@@ -91,6 +91,25 @@ describe('class isolation', () => {
     expect((await repo.getStudent(s7, studentOf7)).fullName).toBe('आरव पाटील');
   });
 
+  it('pasted marks are saved together, and only in the own class', async () => {
+    const second = await repo.saveStudent(s7, { ...repo.emptyStudent(s7.classId), fullName: 'ईरा जाधव', rollNo: 2 });
+    const n = await repo.setScores(s7, [
+      { studentId: studentOf7, subjectId: 'marathi', term: 1, type: 'F', key: 'oral', value: 8 },
+      { studentId: studentOf7, subjectId: 'marathi', term: 1, type: 'F', key: 'practical', value: 7 },
+      { studentId: second.id, subjectId: 'marathi', term: 1, type: 'F', key: 'oral', value: 9.5 },
+      { studentId: second.id, subjectId: 'marathi', term: 1, type: 'F', key: 'obs', value: null },
+    ]);
+    expect(n).toBe(4);
+    const mine = (await repo.listAssessments(s7, 1)).filter((a) => a.subjectId === 'marathi' && a.type === 'F');
+    const first = mine.find((a) => a.studentId === studentOf7)!;
+    expect(first.scores).toMatchObject({ obs: 5, oral: 8, practical: 7 }); // earlier mark kept
+    expect(mine.find((a) => a.studentId === second.id)!.scores).toMatchObject({ oral: 9.5, obs: null });
+    await expect(repo.setScores(s5, [{ studentId: studentOf7, subjectId: 'marathi', term: 1, type: 'F', key: 'oral', value: 1 }])).rejects.toBeInstanceOf(repo.AccessError);
+    const again = (await repo.listAssessments(s7, 1)).find((a) => a.id === first.id)!;
+    expect(again.scores.oral).toBe(8);
+    await repo.deleteStudent(s7, second.id);
+  });
+
   it('a forged scope with another teacher id cannot open the class', async () => {
     await expect(repo.getClass({ classId: s7.classId, userId: s5.userId })).rejects.toBeInstanceOf(repo.AccessError);
   });

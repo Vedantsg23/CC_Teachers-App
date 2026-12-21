@@ -72,9 +72,10 @@ export default function StudentView() {
                     danger: true,
                   })
                 ) {
+                  // leave this page first, so it never shows a student that is gone
+                  nav('/students', { replace: true });
                   await track(repo.deleteStudent(scope, s.id));
                   toast('विद्यार्थी हटवला.');
-                  nav('/students', { replace: true });
                 }
               }}
             >

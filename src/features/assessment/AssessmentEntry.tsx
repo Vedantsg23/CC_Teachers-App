@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useClassBundle } from '../../app/data';
 import { useTeacher } from '../../app/session';
@@ -6,15 +6,16 @@ import { assessmentId, gradeFor, percent, round2, sumTools } from '../../lib/cal
 import { marksWorkbook } from '../../lib/exportMarks';
 import { fmtNum, fmtPct, monthOfDate, safeFileName, termOfMonth, todayIso } from '../../lib/format';
 import { standardLabel, TERM_LABEL } from '../../lib/labels';
+import { isMultiCell, parseCopied, placeCopied } from '../../lib/paste';
 import * as repo from '../../lib/repo';
 import { track } from '../../lib/saveStatus';
 import { downloadBytes } from '../../lib/share';
 import { toXlsx } from '../../lib/sheet';
-import type { AType, Student, Term, ToolDef } from '../../lib/types';
+import type { AType, Student, Term, ToolDef, ToolMax } from '../../lib/types';
 import { MSG, validateMark } from '../../lib/validation';
 import { Icon } from '../../components/Icon';
 import { useFeedback } from '../../components/feedback';
-import { Button, Checkbox, EmptyState, InlineSelect, LinkButton, Modal, Notice, PageHeader, Segmented, TextField } from '../../components/ui';
+import { AreaField, Button, Checkbox, EmptyState, InlineSelect, LinkButton, Modal, Notice, PageHeader, Segmented, SelectField, TextField } from '../../components/ui';
 import { Avatar } from '../students/StudentsPage';
 
 type CellState = 'saving' | 'saved' | 'error';
@@ -45,6 +46,7 @@ export default function AssessmentEntry({ type }: { type: AType }) {
   const [cell, setCell] = useState<Record<string, CellState>>({});
   const [lastError, setLastError] = useState('');
   const [fill, setFill] = useState<ToolDef | null>(null);
+  const [pasteCol, setPasteCol] = useState<number | null>(null);
   const [cardIdx, setCardIdx] = useState(0);
   const refs = useRef(new Map<string, HTMLInputElement>());
 
@@ -141,6 +143,56 @@ export default function AssessmentEntry({ type }: { type: AType }) {
     }
   }
 
+  /** Put copied marks into the table from (row, col) down and to the right; wrong values stay red and are not saved. */
+  async function applyPaste(grid: string[][], row: number, col: number, overwrite = true): Promise<PasteResult> {
+    const plan = placeCopied(grid, row, col, students.length, usedTools.length);
+    const changes: repo.ScoreChange[] = [];
+    const good: string[] = [];
+    const bad: { k: string; raw: string; msg: string }[] = [];
+    let kept = 0;
+    for (const c of plan.cells) {
+      const st = students[c.row];
+      const tool = usedTools[c.col];
+      const k = keyOf(st.id, tool.key);
+      const chk = validateMark(c.raw, maxes[tool.key] ?? 0);
+      if (!chk.ok) {
+        bad.push({ k, raw: c.raw, msg: `${st.fullName} — ${tool.label}: ${chk.error}` });
+        continue;
+      }
+      const cur = dbScore(st.id, tool.key) ?? null;
+      if (!overwrite && cur !== null) {
+        kept++;
+        continue;
+      }
+      good.push(k);
+      if (chk.value !== cur) changes.push({ studentId: st.id, subjectId, term, type, key: tool.key, value: chk.value });
+    }
+    if (changes.length) await track(repo.setScores(scope, changes));
+    // every cell that got a valid mark shows it (and loses an earlier red value); wrong ones stay red
+    setDraft((d) => {
+      const next = { ...d };
+      for (const k of good) delete next[k];
+      for (const x of bad) next[x.k] = x.raw;
+      return next;
+    });
+    setCell((c) => {
+      const next = { ...c };
+      for (const k of good) next[k] = 'saved';
+      for (const x of bad) next[x.k] = 'error';
+      return next;
+    });
+    setLastError(bad.length ? `${bad.length} गुण भरले नाहीत — ${bad[0].msg}${bad.length > 1 ? ' …' : ''}` : '');
+    return { saved: changes.length, bad: bad.length, kept, filled: plan.cells.length - bad.length - kept, extraRows: plan.extraRows, extraCols: plan.extraCols };
+  }
+
+  function onPasteCell(e: ClipboardEvent<HTMLInputElement>, row: number, col: number) {
+    const text = e.clipboardData.getData('text/plain');
+    const grid = parseCopied(text);
+    if (!grid.length || (!isMultiCell(grid) && grid[0][0] === text.trim())) return; // one plain value: an ordinary paste
+    e.preventDefault();
+    void applyPaste(grid, row, col).then((r) => toast(pasteMessage(r), r.filled || !r.bad ? 'ok' : 'error'));
+  }
+
   const stats = useMemo(() => {
     let done = 0;
     for (const st of students) {
@@ -235,8 +287,13 @@ export default function AssessmentEntry({ type }: { type: AType }) {
       ) : (
         <>
           <p className="mb-2 text-[14px] text-muted" id="entry-help">
-            गुण टाइप करताच आपोआप जतन होतात. Enter दाबल्यावर पुढील विद्यार्थ्याकडे जा. कमाल गुणांपेक्षा जास्त गुण स्वीकारले जात नाहीत.
+            गुण टाइप करताच आपोआप जतन होतात. Enter दाबल्यावर पुढील विद्यार्थ्याकडे जा. कमाल गुणांपेक्षा जास्त गुण स्वीकारले जात नाहीत. Excel / WhatsApp मधून कॉपी केलेले गुण कॉलमच्या पहिल्या चौकटीत पेस्ट केल्यास (Ctrl+V किंवा दाबून ठेवा → Paste) संपूर्ण कॉलम भरतो.
           </p>
+          <div className="mb-2">
+            <Button size="sm" icon="copy" onClick={() => setPasteCol(0)}>
+              कॉपी केलेले गुण पेस्ट करा
+            </Button>
+          </div>
           <div aria-live="polite" className="mb-2 min-h-[1.5em]">
             {lastError ? <p className="text-[14.5px] font-semibold text-margin">{lastError}</p> : null}
           </div>
@@ -252,9 +309,19 @@ export default function AssessmentEntry({ type }: { type: AType }) {
                       <th key={t.key} className="min-w-[60px]">
                         <div>{t.label}</div>
                         <div className="tabular text-[12px] font-normal text-muted">/{maxes[t.key]}</div>
-                        <button type="button" className="mt-1 rounded px-1.5 py-0.5 text-[12px] font-semibold text-ink underline-offset-2 hover:bg-white hover:underline" onClick={() => setFill(t)}>
-                          भरा
-                        </button>
+                        <div className="mt-1 flex justify-center gap-0.5">
+                          <button type="button" className="rounded px-1 py-0.5 text-[12px] font-semibold text-ink underline-offset-2 hover:bg-white hover:underline" onClick={() => setFill(t)}>
+                            भरा
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded px-1 py-0.5 text-[12px] font-semibold text-ink underline-offset-2 hover:bg-white hover:underline"
+                            aria-label={`${t.label} कॉलममध्ये कॉपी केलेले गुण पेस्ट करा`}
+                            onClick={() => setPasteCol(usedTools.indexOf(t))}
+                          >
+                            पेस्ट
+                          </button>
+                        </div>
                       </th>
                     ))}
                     <th className="min-w-[56px]">
@@ -298,6 +365,7 @@ export default function AssessmentEntry({ type }: { type: AType }) {
                                 aria-invalid={state === 'error' ? true : undefined}
                                 onChange={(e) => void onInput(st, t, e.target.value)}
                                 onKeyDown={(e) => onKey(e, ri, ci)}
+                                onPaste={(e) => onPasteCell(e, ri, ci)}
                                 onFocus={(e) => e.currentTarget.select()}
                               />
                             </td>
@@ -362,6 +430,7 @@ export default function AssessmentEntry({ type }: { type: AType }) {
                                 if (!focusCell(i, ci + 1)) setCardIdx(Math.min(students.length - 1, i + 1));
                               }
                             }}
+                            onPaste={(e) => onPasteCell(e, i, ci)}
                             onFocus={(e) => e.currentTarget.select()}
                           />
                         </label>
@@ -401,6 +470,20 @@ export default function AssessmentEntry({ type }: { type: AType }) {
         </>
       )}
 
+      <PasteDialog
+        open={pasteCol !== null}
+        startCol={pasteCol ?? 0}
+        tools={usedTools}
+        maxes={maxes}
+        students={students}
+        current={(sid, key) => dbScore(sid, key) ?? null}
+        onClose={() => setPasteCol(null)}
+        onApply={async (grid, col, overwrite) => {
+          const r = await applyPaste(grid, 0, col, overwrite);
+          toast(pasteMessage(r), r.filled || !r.bad ? 'ok' : 'error');
+          setPasteCol(null);
+        }}
+      />
       <FillDialog
         tool={fill}
         max={fill ? (maxes[fill.key] ?? 0) : 0}
@@ -457,6 +540,175 @@ function FillDialog({ tool, max, onClose, onFill }: { tool: ToolDef | null; max:
       <div className="grid gap-3">
         <TextField label={`गुण (कमाल ${max})`} value={val} onChange={setVal} inputMode="decimal" error={err} autoFocus />
         <Checkbox label="आधी भरलेले गुणही बदला" hint="न निवडल्यास फक्त रिकाम्या जागा भरल्या जातील." checked={over} onChange={setOver} />
+      </div>
+    </Modal>
+  );
+}
+
+interface PasteResult {
+  saved: number;
+  bad: number;
+  kept: number;
+  filled: number;
+  extraRows: number;
+  extraCols: number;
+}
+
+function pasteMessage(r: PasteResult): string {
+  const parts = [r.filled ? `${r.filled} गुण पेस्ट केले` : 'कोणतेही गुण भरले नाहीत'];
+  if (r.bad) parts.push(`${r.bad} चुकीचे गुण भरले नाहीत (लाल चौकटी)`);
+  if (r.kept) parts.push(`${r.kept} आधी भरलेले गुण तसेच ठेवले`);
+  if (r.extraRows) parts.push(`${r.extraRows} ओळी विद्यार्थ्यांपेक्षा जास्त होत्या`);
+  if (r.extraCols) parts.push(`${r.extraCols} कॉलम जास्त होते`);
+  return parts.join(' · ');
+}
+
+/** Paste a copied column (or several) for all students, with a preview of which mark goes to whom. */
+function PasteDialog({
+  open,
+  startCol,
+  tools,
+  maxes,
+  students,
+  current,
+  onClose,
+  onApply,
+}: {
+  open: boolean;
+  startCol: number;
+  tools: ToolDef[];
+  maxes: ToolMax;
+  students: Student[];
+  current: (studentId: string, key: string) => number | null;
+  onClose: () => void;
+  onApply: (grid: string[][], col: number, overwrite: boolean) => Promise<void>;
+}) {
+  const [text, setText] = useState('');
+  const [col, setCol] = useState(startCol);
+  const [over, setOver] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const { toast } = useFeedback();
+  useEffect(() => {
+    if (!open) return;
+    setText('');
+    setCol(startCol);
+    setOver(true);
+  }, [open, startCol]);
+  const canRead = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText;
+  const grid = parseCopied(text);
+  const plan = placeCopied(grid, 0, col, students.length, tools.length);
+  const cols = tools.slice(col, Math.min(tools.length, col + Math.max(1, ...grid.map((r) => r.length))));
+  const at = new Map(plan.cells.map((c) => [`${c.row}|${c.col}`, c.raw]));
+  let ok = 0;
+  let bad = 0;
+  for (const c of plan.cells) {
+    const tool = tools[c.col];
+    const chk = validateMark(c.raw, maxes[tool.key] ?? 0);
+    if (!chk.ok) bad++;
+    else if (over || current(students[c.row].id, tool.key) === null) ok++;
+  }
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      wide
+      title="कॉपी केलेले गुण पेस्ट करा"
+      footer={
+        <>
+          <Button onClick={onClose}>रद्द करा</Button>
+          <Button
+            variant="primary"
+            icon="check"
+            loading={busy}
+            disabled={!ok}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onApply(grid, col, over);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {ok ? `${ok} गुण भरा` : 'गुण भरा'}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3">
+        <p className="text-[14.5px] text-muted">Excel, Google Sheet किंवा WhatsApp मधील गुणांचा कॉलम कॉपी करा व खाली पेस्ट करा. पहिली ओळ यादीतील पहिल्या विद्यार्थ्याची, दुसरी दुसऱ्याची… अनेक कॉलम कॉपी केल्यास पुढील साधनांचे कॉलमही भरतात.</p>
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <SelectField label="कोणत्या कॉलमपासून" value={String(col)} onChange={(v) => setCol(Number(v))} options={tools.map((t, i) => ({ value: String(i), label: `${t.label} (कमाल ${maxes[t.key] ?? 0})` }))} />
+          {canRead ? (
+            <Button
+              icon="copy"
+              onClick={async () => {
+                try {
+                  setText(await navigator.clipboard.readText());
+                } catch {
+                  toast('खालील चौकटीत दाबून ठेवा व Paste निवडा.', 'info');
+                }
+              }}
+            >
+              कॉपी केलेले येथे आणा
+            </Button>
+          ) : null}
+        </div>
+        <AreaField label="कॉपी केलेले गुण" value={text} onChange={setText} rows={5} placeholder={'उदा.\n8\n7\n9'} />
+        <Checkbox label="आधी भरलेले गुणही बदला" hint="न निवडल्यास फक्त रिकाम्या जागा भरल्या जातील." checked={over} onChange={setOver} />
+        {plan.cells.length ? (
+          <div className="max-h-[40dvh] overflow-auto rounded-lg border border-rule">
+            <table className="grid-table w-full text-[14px]" aria-label="पेस्ट होणारे गुण">
+              <thead>
+                <tr>
+                  <th className="w-10">क्र.</th>
+                  <th className="!text-left">विद्यार्थी</th>
+                  {cols.map((t) => (
+                    <th key={t.key}>
+                      {t.label}
+                      <div className="tabular text-[12px] font-normal text-muted">/{maxes[t.key] ?? 0}</div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {students.map((st, r) => (
+                  <tr key={st.id}>
+                    <td className="tabular text-muted">{st.rollNo ?? r + 1}</td>
+                    <td className="!text-left">{st.fullName}</td>
+                    {cols.map((t, j) => {
+                      const raw = at.get(`${r}|${col + j}`);
+                      const cur = current(st.id, t.key);
+                      if (raw === undefined) return <td key={t.key} className="tabular text-muted">{cur ?? ''}</td>;
+                      const chk = validateMark(raw, maxes[t.key] ?? 0);
+                      if (!chk.ok)
+                        return (
+                          <td key={t.key} className="tabular bg-margin-soft font-semibold text-margin" title={chk.error}>
+                            {raw} ✗
+                          </td>
+                        );
+                      const keep = !over && cur !== null;
+                      return (
+                        <td key={t.key} className={`tabular font-semibold ${keep ? 'text-muted line-through' : 'text-ink-deep'}`}>
+                          {raw}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : text.trim() ? (
+          <Notice kind="warn">कॉपी केलेल्या मजकुरात गुण सापडले नाहीत.</Notice>
+        ) : null}
+        {plan.cells.length ? (
+          <p className="text-[14px] font-semibold" aria-live="polite">
+            {ok} गुण भरले जातील{bad ? ` · ${bad} चुकीचे (लाल ✗) — वगळले जातील` : ''}
+            {plan.extraRows ? ` · ${plan.extraRows} ओळी विद्यार्थ्यांपेक्षा जास्त` : ''}
+            {plan.extraCols ? ` · ${plan.extraCols} कॉलम जास्त` : ''}
+          </p>
+        ) : null}
       </div>
     </Modal>
   );

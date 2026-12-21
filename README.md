@@ -1,15 +1,15 @@
 # CCE नोंदवही — सातत्यपूर्ण सर्वंकष मूल्यमापन
 
-Marathi CCE record app for primary-school teachers (सन 2026-27). Works on phone, tablet and computer, also without internet.
+Marathi CCE record app for primary-school teachers, for every academic year (2026-27, 2027-28, 2028-29 …). Works on phone, tablet and computer, also without internet.
 
 ## How teachers use it
 
 1. Open the site → **नवीन खाते तयार करा**.
 2. Choose your इयत्ता (1–8) and तुकडी, enter your name, a username, a password and your mobile number.
-3. Log in → add students → enter आकारिक / संकलित marks, remarks and attendance.
-4. **अहवाल / PDF** → प्रगती कार्ड (घडीचे or पिवळे कार्ड), निकाल पत्रक (A3/A4), सत्र परीक्षा निकाल पत्रक, registers, शाळा सोडल्याचा दाखला (A4 or A5) → PDF, print or share. Most reports offer प्रथम सत्र, द्वितीय सत्र or both.
+3. Log in → add students → enter आकारिक / संकलित marks, remarks and attendance. Marks copied from Excel, Google Sheets or WhatsApp can be pasted: Ctrl+V in the first cell of a column (or long-press → Paste) fills the whole column, and several copied columns fill the next columns; a column's **पेस्ट** button shows first which mark goes to which student.
+4. **अहवाल / PDF** → प्रगती कार्ड (घडीचे or पिवळे कार्ड), निकाल पत्रक (A3/A4), सत्र परीक्षा निकाल पत्रक, registers, शाळा सोडल्याचा दाखला (A4 or A5; the दाखला दिल्याचा दिनांक can be changed in the form or in the preview) → PDF, print or share. Most reports offer प्रथम सत्र, द्वितीय सत्र or both.
 
-Each academic year (सन, e.g. 2026-27) keeps its own class: **सेटिंग्ज → शैक्षणिक वर्ष (सन)** opens an earlier year or starts a new one (choose the इयत्ता / तुकडी and, if moving up with the class, bring the students along). The year follows the calendar — from June the app offers to start the next one.
+Each academic year (सन, e.g. 2026-27) keeps its own class: **सेटिंग्ज → शैक्षणिक वर्ष (सन)** opens an earlier year or starts a new one (choose the इयत्ता / तुकडी and, if moving up with the class, bring the students along). Years never run out: the list always offers the next 10 years and moves on as new years are started. The year follows the calendar — from June the app offers to start the next one.
 
 The same username and password work on any device; the data is saved online and synced. Login does not expire — it ends with **बाहेर पडा**. Forgot the password or username? **पासवर्ड / वापरकर्ता नाव विसरलात?** → OTP on the registered mobile number.
 

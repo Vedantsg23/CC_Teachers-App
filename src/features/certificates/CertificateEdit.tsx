@@ -143,6 +143,12 @@ export default function CertificateEdit() {
       return { ...c, data };
     });
 
+  /** The ZP form edits the name in three parts; keep the full name in step. */
+  function withFullName(data: Record<string, string>): Record<string, string> {
+    if (zp && (data.firstName || data.surname)) return { ...data, fullName: [data.firstName, data.fatherFirst, data.surname].map((x) => (x ?? '').trim()).filter(Boolean).join(' ') };
+    return data;
+  }
+
   async function save(): Promise<Certificate | null> {
     if (!cert) return null;
     if (!cert.studentId) {
@@ -151,10 +157,7 @@ export default function CertificateEdit() {
     }
     setBusy(true);
     try {
-      const data: Record<string, string> = { ...cert.data, issueDate: cert.issueDate };
-      // the ZP form edits the name in three parts; keep the full name in step
-      if (zp && (data.firstName || data.surname)) data.fullName = [data.firstName, data.fatherFirst, data.surname].map((x) => (x ?? '').trim()).filter(Boolean).join(' ');
-      const saved = await track(repo.saveCertificate(scope, { ...cert, data }));
+      const saved = await track(repo.saveCertificate(scope, { ...cert, data: withFullName({ ...cert.data, issueDate: cert.issueDate }) }));
       if (markLeft) {
         const st = await repo.getStudent(scope, cert.studentId);
         await track(
@@ -185,6 +188,20 @@ export default function CertificateEdit() {
 
   const data: Record<string, string> = { ...cert.data, issueDate: cert.issueDate };
 
+  /** Change the date the दाखला was given from the preview; an issued दाखला is saved at once. */
+  async function changeIssueDate(v: string) {
+    if (!cert || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    const next: Certificate = { ...cert, issueDate: v, data: withFullName({ ...cert.data, issueDate: v }) };
+    setCert(next);
+    // the year is typed digit by digit (0002, 0020 …): save only a real date
+    if (!next.id || Number(v.slice(0, 4)) < 1950) return;
+    try {
+      await track(repo.saveCertificate(scope, next));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'दिनांक जतन करता आला नाही.', 'error');
+    }
+  }
+
   return (
     <div className="grid gap-4">
       <PageHeader title={id ? 'दाखला संपादित करा' : 'नवीन शाळा सोडल्याचा दाखला'} back="/certificates" />
@@ -202,7 +219,13 @@ export default function CertificateEdit() {
             }}
             options={b.allStudents.map((s) => ({ value: s.id, label: `${s.rollNo ? `${s.rollNo}. ` : ''}${s.fullName}${s.status === 'left' ? ' (शाळा सोडली)' : ''}` }))}
           />
-          <TextField label="दाखल्याचा दिनांक" type="date" value={cert.issueDate} onChange={(v) => setCert({ ...cert, issueDate: v })} />
+          <TextField
+            label="दाखला दिल्याचा दिनांक"
+            type="date"
+            value={cert.issueDate}
+            hint="दाखल्याच्या शेवटी “तारीख / माहे / सन” मध्ये छापला जातो"
+            onChange={(v) => setCert({ ...cert, issueDate: v })}
+          />
         </div>
       </Panel>
       {cert.studentId ? (
@@ -254,17 +277,23 @@ export default function CertificateEdit() {
           orientation="portrait"
           paper={paper}
           options={
-            <div>
-              <span className="mb-0.5 block text-[12.5px] font-semibold text-muted">कागद</span>
-              <Segmented
-                label="कागद"
-                value={paper}
-                onChange={choosePaper}
-                options={[
-                  { value: 'A4' as const, label: 'A4' },
-                  { value: 'A5' as const, label: 'A5' },
-                ]}
-              />
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col">
+                <span className="mb-0.5 text-[12.5px] font-semibold text-muted">दाखला दिल्याचा दिनांक</span>
+                <input type="date" className="field-input !min-h-[40px] !py-1.5" value={cert.issueDate} max="2999-12-31" onChange={(e) => void changeIssueDate(e.target.value)} data-testid="lc-issue-date" />
+              </label>
+              <div>
+                <span className="mb-0.5 block text-[12.5px] font-semibold text-muted">कागद</span>
+                <Segmented
+                  label="कागद"
+                  value={paper}
+                  onChange={choosePaper}
+                  options={[
+                    { value: 'A4' as const, label: 'A4' },
+                    { value: 'A5' as const, label: 'A5' },
+                  ]}
+                />
+              </div>
             </div>
           }
           onClose={() => setPreview(false)}

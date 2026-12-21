@@ -436,6 +436,29 @@ export async function setScore(scope: Scope, ch: ScoreChange): Promise<Assessmen
   });
 }
 
+/** Save many marks at once (a pasted column or block) in one transaction. Returns how many were saved. */
+export async function setScores(scope: Scope, changes: ScoreChange[]): Promise<number> {
+  assertScope(scope);
+  if (!changes.length) return 0;
+  await db.transaction('rw', db.assessments, db.students, async () => {
+    const recs = new Map<string, Assessment>();
+    const t = now();
+    for (const ch of changes) {
+      const id = assessmentId(ch.studentId, ch.subjectId, ch.term, ch.type);
+      let rec = recs.get(id);
+      if (!rec) {
+        own(scope, await db.students.get(ch.studentId));
+        const existing = await db.assessments.get(id);
+        if (existing) own(scope, existing);
+        rec = existing ?? { id, classId: scope.classId, studentId: ch.studentId, subjectId: ch.subjectId, term: ch.term, type: ch.type, scores: {}, updatedAt: t };
+      }
+      recs.set(id, { ...rec, scores: { ...rec.scores, [ch.key]: ch.value }, updatedAt: t });
+    }
+    await db.assessments.bulkPut([...recs.values()]);
+  });
+  return changes.length;
+}
+
 /** Fill a tool for many students at once (only empty cells unless overwrite). */
 export async function fillScores(
   scope: Scope,

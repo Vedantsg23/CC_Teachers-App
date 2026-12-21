@@ -31,7 +31,11 @@ PW = re.compile(r'^पासवर्ड( \*)?$')
 PW2 = re.compile(r'^पासवर्ड पुन्हा( \*)?$')
 STUDENT = 'आरव संजय पाटील'
 STUDENT2 = 'सई महेश देशमुख'
+STUDENT3 = 'कबीर अनिल जाधव'  # joins in the new year
 HEADMASTER = 'श्रीम. सुनंदा पाटील'
+
+
+MONTHS_MR = ['जानेवारी', 'फेब्रुवारी', 'मार्च', 'एप्रिल', 'मे', 'जून', 'जुलै', 'ऑगस्ट', 'सप्टेंबर', 'ऑक्टोबर', 'नोव्हेंबर', 'डिसेंबर']
 
 
 def next_year(y: str) -> str:
@@ -146,9 +150,15 @@ def main():
     profile = tempfile.mkdtemp(prefix='cce-e2e-')
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(profile, viewport={'width': 1280, 'height': 900}, accept_downloads=True, locale='mr-IN')
+        # React reports a recovered render error without its cause; log the cause too
+        ctx.add_init_script("addEventListener('error', (e) => { const c = e.error && e.error.cause; if (c) console.error('cause: ' + (c.stack || c)); });")
         pg = ctx.pages[0]
-        pg.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
-        pg.on('pageerror', lambda e: console_errors.append(f'pageerror: {e}'))
+        def page_error(text: str):
+            console_errors.append(text)
+            print(f'  ! {text[:300]}', flush=True)  # shown where it happened
+
+        pg.on('console', lambda m: page_error(m.text) if m.type == 'error' else None)
+        pg.on('pageerror', lambda e: page_error(f'pageerror: {e} {getattr(e, "stack", "") or ""}'))
 
         # ---------------- setup & login ----------------
         setup(pg)
@@ -468,7 +478,19 @@ def main():
         f = download(pg, 'PDF तयार करा', os.path.join(OUT, 'leaving-certificate-a5.pdf'))
         info = subprocess.run(['pdfinfo', f], capture_output=True, text=True).stdout
         check('दाखला prints on A5 when chosen', '(A5)' in info and pdf_pages(f) == 1, info.split('Page size:')[1].strip()[:40])
+        # the date the दाखला was given can be changed right in the preview
+        mon = 6 if _today.month != 6 else 7
+        new_date = f'{_today.year}-{mon:02d}-15'
+        pg.get_by_test_id('lc-issue-date').fill(new_date)
+        pg.wait_for_timeout(700)
+        line = pg.locator('.report-page-wrap .lcz-date-line').inner_text()
+        check('दाखला दिल्याचा दिनांक changed in the preview prints as तारीख / माहे / सन', MONTHS_MR[mon - 1] in line and ('15' in line or '१५' in line), line.replace('\n', ' '))
+        shot(pg, '10-lc-issue-date', full=False)
+        pg.reload()
+        pg.wait_for_selector('.report-page-wrap .a4', timeout=20000)
+        check('… and the changed date is kept', pg.get_by_test_id('lc-issue-date').input_value() == new_date and MONTHS_MR[mon - 1] in pg.locator('.report-page-wrap .lcz-date-line').inner_text())
         pg.get_by_role('button', name='बंद करा').first.click()
+        check('the form shows it as दाखला दिल्याचा दिनांक', pg.get_by_label('दाखला दिल्याचा दिनांक').input_value() == new_date)
         logout(pg)
 
         # ---------------- admin ----------------
@@ -515,6 +537,11 @@ def main():
         go(pg, '/settings/year')
         expect(pg.get_by_text('तुमची शैक्षणिक वर्षे')).to_be_visible()
         check('शैक्षणिक वर्ष: the open year is listed', pg.get_by_test_id(f'year-{ACADEMIC_YEAR}').count() == 1)
+        far = ACADEMIC_YEAR
+        for _ in range(10):
+            far = next_year(far)
+        offered = [o.strip() for o in pg.get_by_label('सन', exact=True).locator('option').all_inner_texts()]
+        check(f'years never run out: note shown, and {next_year(nxt)} … {far} can be started', pg.get_by_test_id('years-no-limit').is_visible() and f'सन {next_year(nxt)}' in offered and f'सन {far}' in offered, ', '.join(offered[-3:]))
         pg.get_by_label('इयत्ता', exact=True).select_option('8')
         cb = pg.get_by_label(re.compile('विद्यार्थ्यांची माहिती नवीन वर्गात आणा'))
         check('moving up a standard brings the students along by default', cb.is_checked())
@@ -529,6 +556,36 @@ def main():
         go(pg, '/formative?term=1&subject=marathi')
         pg.get_by_role('radio', name='तक्ता').click()
         check('the students came along to the new year, with empty marks', pg.get_by_label(f'{STUDENT} — उपक्रम (कमाल 5)').input_value() == '')
+        # (सई left with a दाखला, so a new student joins for the paste checks)
+        go(pg, '/students/new')
+        pg.get_by_label(re.compile('^विद्यार्थ्याचे पूर्ण नाव')).fill(STUDENT3)
+        pg.get_by_label('हजेरी क्रमांक').fill('2')
+        pg.get_by_role('button', name='जतन करा', exact=True).click()
+        pg.wait_for_url(re.compile(r'#/students/[0-9a-f-]{36}$'))
+        go(pg, '/formative?term=1&subject=marathi')
+        pg.get_by_role('radio', name='तक्ता').click()
+        # marks copied from Excel, pasted into the first cell of a column, fill the column
+        cell = pg.get_by_label(f'{STUDENT} — निरीक्षण (कमाल 5)')
+        cell.click()
+        cell.evaluate("(el, t) => { const d = new DataTransfer(); d.setData('text/plain', t); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }", '4\r\n3\r\n')
+        expect(pg.get_by_text('2 गुण पेस्ट केले')).to_be_visible()
+        check('copied marks pasted in a cell fill the whole column', cell.input_value() == '4' and pg.get_by_label(f'{STUDENT3} — निरीक्षण (कमाल 5)').input_value() == '3')
+        # the column's पेस्ट button: two columns with names and a heading, one mark too high
+        pg.get_by_role('button', name='तोंडीकाम कॉलममध्ये कॉपी केलेले गुण पेस्ट करा').click()
+        dlg = pg.locator('dialog[open]')
+        dlg.get_by_label('कॉपी केलेले गुण').fill(f'क्र.\tनाव\tतोंडीकाम\tप्रात्यक्षिक\n1\t{STUDENT}\t5\t4.5\n2\t{STUDENT3}\t9\tAB\n')
+        expect(dlg.get_by_text('2 गुण भरले जातील · 1 चुकीचे (लाल ✗) — वगळले जातील')).to_be_visible()
+        shot(pg, '12-paste-dialog', full=False)
+        dlg.get_by_role('button', name='2 गुण भरा').click()
+        expect(pg.get_by_text('2 गुण पेस्ट केले · 1 चुकीचे गुण भरले नाहीत (लाल चौकटी)')).to_be_visible()
+        high = pg.get_by_label(f'{STUDENT3} — तोंडीकाम (कमाल 5)')
+        check('पेस्ट button fills several columns after a preview; a mark above the maximum stays red, unsaved',
+              pg.get_by_label(f'{STUDENT} — तोंडीकाम (कमाल 5)').input_value() == '5' and pg.get_by_label(f'{STUDENT} — प्रात्यक्षिक (कमाल 5)').input_value() == '4.5'
+              and high.input_value() == '9' and high.get_attribute('aria-invalid') == 'true' and pg.get_by_label(f'{STUDENT3} — प्रात्यक्षिक (कमाल 5)').input_value() == '')
+        shot(pg, '13-pasted-marks', full=False)
+        pg.reload()
+        pg.get_by_role('radio', name='तक्ता').click()
+        check('pasted marks are saved', pg.get_by_label(f'{STUDENT3} — निरीक्षण (कमाल 5)').input_value() == '3' and pg.get_by_label(f'{STUDENT} — प्रात्यक्षिक (कमाल 5)').input_value() == '4.5' and high.input_value() == '')
         go(pg, '/settings/year')
         pg.get_by_test_id(f'year-{ACADEMIC_YEAR}').get_by_role('button', name='हे वर्ष उघडा').click()
         expect(pg.get_by_text(f'सन {ACADEMIC_YEAR} उघडले.')).to_be_visible()

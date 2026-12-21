@@ -15,6 +15,15 @@ createRoot(document.getElementById('root')!, {
     if (error instanceof Error && EXPECTED.has(error.name)) return;
     console.error(error, info.componentStack);
   },
+  // A page that re-renders just as its record is deleted (e.g. a student being
+  // removed before the app moves to the list) throws not-found once; React then
+  // renders again without it. That is expected too — report only other errors.
+  onRecoverableError(error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    if (cause instanceof Error && EXPECTED.has(cause.name)) return;
+    if (typeof reportError === 'function') reportError(error);
+    else console.error(error);
+  },
 }).render(
   <StrictMode>
     <App />

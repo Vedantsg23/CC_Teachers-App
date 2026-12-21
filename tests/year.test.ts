@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../src/lib/db';
 import { login, openSession, registerTeacher, switchSessionYear, type RegisterInput } from '../src/lib/auth';
 import * as repo from '../src/lib/repo';
-import { academicYearOf, startableYears, yearFromStart } from '../src/lib/year';
+import { academicYearOf, preferredYear, startableYears, yearFromStart } from '../src/lib/year';
 
 class MemStorage {
   private m = new Map<string, string>();
@@ -21,9 +21,26 @@ describe('academic year (सन)', () => {
     expect(academicYearOf(new Date(2099, 11, 31))).toBe('2099-00');
     expect(yearFromStart(2030)).toBe('2030-31');
   });
-  it('offers a few earlier years and the one after the newest, minus those already started', () => {
-    expect(startableYears(['2026-27'], '2026-27')).toEqual(['2023-24', '2024-25', '2025-26', '2027-28']);
-    expect(startableYears(['2026-27', '2027-28'], '2026-27')).toEqual(['2023-24', '2024-25', '2025-26', '2028-29']);
+  it('offers a few earlier years and every year up to ten after the newest — the list moves on, so there is no last year', () => {
+    const now = startableYears(['2026-27'], '2026-27');
+    expect(now.slice(0, 4)).toEqual(['2023-24', '2024-25', '2025-26', '2027-28']);
+    expect(now).toContain('2028-29');
+    expect(now[now.length - 1]).toBe('2036-37');
+    expect(now).not.toContain('2026-27');
+    const later = startableYears(['2026-27', '2027-28', '2028-29'], '2026-27');
+    expect(later).not.toContain('2027-28');
+    expect(later[later.length - 1]).toBe('2038-39');
+    // decades on, the same rule still offers the following years
+    expect(startableYears(['2049-50'], '2049-50')).toContain('2050-51');
+    expect(startableYears(['2099-00'], '2099-00')).toContain('2100-01');
+  });
+  it('opens this year or the next one started early, not a year started far ahead by mistake', () => {
+    expect(preferredYear([], '2026-27')).toBeNull();
+    expect(preferredYear(['2025-26', '2026-27'], '2026-27')).toBe('2026-27');
+    expect(preferredYear(['2026-27', '2027-28'], '2026-27')).toBe('2027-28');
+    expect(preferredYear(['2026-27', '2035-36'], '2026-27')).toBe('2026-27');
+    expect(preferredYear(['2024-25'], '2026-27')).toBe('2024-25');
+    expect(preferredYear(['2031-32', '2035-36'], '2026-27')).toBe('2031-32');
   });
 });
 
@@ -96,7 +113,9 @@ describe('starting a new academic year', () => {
     const c = await repo.startNewYear(u, { year: later, standard: 5, section: 'अ' });
     expect(c.config.subjects.map((s) => s.id)).toContain('evs1'); // इयत्ता ५: परिसर अभ्यास भाग 1
     expect(await db.students.where('classId').equals(c.id).count()).toBe(0); // an empty class
+    // a year two ahead is not opened on its own: login stays with next year until then
     const st = await openSession(u);
-    expect(st.year).toBe(later);
+    expect(st.year).toBe(next);
+    expect((await openSession(u, later)).year).toBe(later);
   });
 });

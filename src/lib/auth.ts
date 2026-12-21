@@ -15,7 +15,7 @@ import { CLOUD_ENABLED } from './cloud/config';
 import { syncAccount } from './cloud/sync';
 import { db } from './db';
 import { hashPassword, randomBytes, toHex, uid, verifyPassword } from './crypto';
-import { academicYearOf } from './year';
+import { academicYearOf, preferredYear } from './year';
 import * as repo from './repo';
 import type { AppMeta, ClassRoom, Role, School, User } from './types';
 import { validatePassword, validateUsername } from './validation';
@@ -257,12 +257,12 @@ export class LoginError extends Error {
 
 /**
  * The year a teacher's session opens in: the newest year the teacher has a
- * class for (other years are opened from सेटिंग्ज → शैक्षणिक वर्ष); a teacher
- * without a class yet starts in this academic year.
+ * class for, up to next year (other years are opened from सेटिंग्ज →
+ * शैक्षणिक वर्ष); a teacher without a class yet starts in this academic year.
  */
 export async function pickYear(user: User): Promise<string> {
-  const years = (await db.classes.where('teacherId').equals(user.id).toArray()).map((c) => c.year).sort();
-  return years.length ? years[years.length - 1] : academicYearOf();
+  const years = (await db.classes.where('teacherId').equals(user.id).toArray()).map((c) => c.year);
+  return preferredYear(years) ?? academicYearOf();
 }
 
 /** Start a session for an account that has been verified (`year`: a year the teacher already has). */
