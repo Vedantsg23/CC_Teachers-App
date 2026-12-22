@@ -11,7 +11,8 @@ import { assessmentId } from './calc';
 import { uid } from './crypto';
 import { defaultConfig, defaultLcTemplate, SEED_REMARKS } from './defaults';
 import { DEFAULT_YEAR, L } from './labels';
-import { toFeminine } from './marathi';
+import { genderForms, toFeminine } from './marathi';
+import { REMARK_SETS, setsForStandard, type RemarkSet } from './remarkSets';
 import type {
   AppMeta,
   Assessment,
@@ -171,7 +172,14 @@ export async function findClass(teacherId: string, year: string): Promise<ClassR
 export async function getOrCreateClass(teacher: User, year: string): Promise<ClassRoom> {
   if (teacher.role !== 'teacher' || !teacher.standard) throw new AccessError();
   const existing = await findClass(teacher.id, year);
-  if (existing) return existing;
+  if (existing) {
+    try {
+      await ensureRemarkSets({ classId: existing.id, userId: teacher.id }, existing.standard);
+    } catch (e) {
+      console.warn('remark set', e); // never keeps the teacher from opening the class
+    }
+    return existing;
+  }
   // copy configuration from the teacher's most recent class (same standard), if any
   const previous = (await db.classes.where('teacherId').equals(teacher.id).toArray())
     .filter((c) => c.standard === teacher.standard)
@@ -564,7 +572,54 @@ export async function deleteRemarkItem(scope: Scope, id: string): Promise<void> 
   await db.remarkLibrary.delete(id);
 }
 
-/** Seed a class's library — copy from a previous class or from the built-in set. */
+/** A ready-made set's remarks for a class: fixed ids and order, so every device makes the same records. */
+function setItems(classId: string, set: RemarkSet, t: number): RemarkItem[] {
+  const base = -100000 + REMARK_SETS.indexOf(set) * 1000; // before the starter remarks and the teacher's own
+  const out: RemarkItem[] = [];
+  for (const [cat, list] of Object.entries(set.items) as [RemarkCategory, NonNullable<RemarkSet['items'][RemarkCategory]>][]) {
+    list.forEach((entry, i) => {
+      const { text, textF } = genderForms(entry, cat);
+      out.push({ id: `${classId}|${set.id}|${cat}|${i + 1}`, classId, category: cat, text, textF, order: base + out.length, builtin: true, updatedAt: t });
+    });
+  }
+  return out;
+}
+
+const libKey = (category: string, text: string) => `${category}|${text.trim()}`;
+
+/** Add the set's remarks that the class library does not have yet; returns how many were added. */
+export async function addRemarkSet(scope: Scope, setId: string): Promise<number> {
+  assertScope(scope);
+  const set = REMARK_SETS.find((x) => x.id === setId);
+  if (!set) throw new NotFoundError();
+  return db.transaction('rw', db.remarkLibrary, async () => {
+    const have = await db.remarkLibrary.where('classId').equals(scope.classId).toArray();
+    const known = new Set(have.map((i) => libKey(i.category, i.text)));
+    const ids = new Set(have.map((i) => i.id));
+    const add = setItems(scope.classId, set, now()).filter((i) => !known.has(libKey(i.category, i.text)) && !ids.has(i.id));
+    if (add.length) await db.remarkLibrary.bulkAdd(add);
+    return add.length;
+  });
+}
+
+/**
+ * A class of इयत्ता 6–7 (etc.) gets its इयत्ता's set once: only when none of
+ * the set's remarks is in its library, so remarks the teacher removed or
+ * edited stay as the teacher left them.
+ */
+export async function ensureRemarkSets(scope: Scope, standard: number): Promise<number> {
+  assertScope(scope);
+  let added = 0;
+  for (const set of setsForStandard(standard)) {
+    const have = await db.remarkLibrary.where('classId').equals(scope.classId).toArray();
+    const known = new Set(have.map((i) => libKey(i.category, i.text)));
+    if (setItems(scope.classId, set, 0).some((i) => known.has(libKey(i.category, i.text)))) continue;
+    added += await addRemarkSet(scope, set.id);
+  }
+  return added;
+}
+
+/** Seed a class's library — copy from a previous class or from the built-in set (and its इयत्ता's set). */
 export async function seedLibrary(scope: Scope, fromClassId?: string): Promise<void> {
   assertScope(scope);
   let items: RemarkItem[];
@@ -581,6 +636,8 @@ export async function seedLibrary(scope: Scope, fromClassId?: string): Promise<v
     }
   }
   if (items.length) await db.remarkLibrary.bulkAdd(items);
+  const cls = await db.classes.get(scope.classId);
+  if (cls) await ensureRemarkSets(scope, cls.standard);
 }
 
 export async function resetLibrary(scope: Scope): Promise<void> {

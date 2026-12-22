@@ -3,6 +3,7 @@ import { useLibrary } from '../../app/data';
 import { useTeacher } from '../../app/session';
 import { REMARK_CATEGORIES, REMARK_CATEGORY_LABEL } from '../../lib/labels';
 import { toFeminine } from '../../lib/marathi';
+import { REMARK_SETS } from '../../lib/remarkSets';
 import * as repo from '../../lib/repo';
 import { track } from '../../lib/saveStatus';
 import type { RemarkCategory, RemarkItem } from '../../lib/types';
@@ -36,19 +37,34 @@ export default function RemarkLibraryPage() {
         back="/remarks"
         subtitle="ड्रॉपडाऊनमध्ये दिसणाऱ्या तयार नोंदी. मुलगा व मुलगी यांच्यासाठी वेगळी रूपे ठेवता येतात."
         actions={
-          <Button
-            size="sm"
-            variant="danger-ghost"
-            icon="refresh"
-            onClick={async () => {
-              if (await confirm({ title: 'मूळ संच पुन्हा आणा', message: 'तुम्ही जोडलेल्या सर्व नोंदी काढल्या जाऊन मूळ तयार नोंदी पुन्हा येतील. विद्यार्थ्यांच्या नोंदींवर परिणाम होणार नाही.', confirmLabel: 'पुन्हा आणा', danger: true })) {
-                await track(repo.resetLibrary(scope));
-                toast('मूळ नोंद संच पुन्हा आणला.');
-              }
-            }}
-          >
-            मूळ संच पुन्हा आणा
-          </Button>
+          <>
+            {REMARK_SETS.map((set) => (
+              <Button
+                key={set.id}
+                size="sm"
+                icon="plus"
+                onClick={async () => {
+                  const n = await track(repo.addRemarkSet(scope, set.id));
+                  toast(n ? `${set.label} च्या ${n} नोंदी संचात जोडल्या — प्रत्येक विषयाच्या ड्रॉपडाऊनमध्ये सुरुवातीला दिसतील.` : `${set.label} च्या सर्व नोंदी आधीच संचात आहेत.`);
+                }}
+              >
+                {set.label} च्या नोंदी जोडा
+              </Button>
+            ))}
+            <Button
+              size="sm"
+              variant="danger-ghost"
+              icon="refresh"
+              onClick={async () => {
+                if (await confirm({ title: 'मूळ संच पुन्हा आणा', message: 'तुम्ही जोडलेल्या सर्व नोंदी काढल्या जाऊन मूळ तयार नोंदी पुन्हा येतील. विद्यार्थ्यांच्या नोंदींवर परिणाम होणार नाही.', confirmLabel: 'पुन्हा आणा', danger: true })) {
+                  await track(repo.resetLibrary(scope));
+                  toast('मूळ नोंद संच पुन्हा आणला.');
+                }
+              }}
+            >
+              मूळ संच पुन्हा आणा
+            </Button>
+          </>
         }
       />
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">

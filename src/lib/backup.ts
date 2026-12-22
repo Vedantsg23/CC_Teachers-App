@@ -394,6 +394,8 @@ export async function restoreClass(scope: repo.Scope, backup: ClassBackup): Prom
     await db.remarkLibrary.bulkAdd(data.remarkLibrary);
     await db.certificates.bulkAdd(data.certificates);
   });
+  // a backup from before the इयत्ता's ready-made remarks were added: add them now
+  await repo.ensureRemarkSets(scope, cls.standard);
   return { students: data.students.length };
 }
 

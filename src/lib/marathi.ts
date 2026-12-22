@@ -83,3 +83,16 @@ export function toFeminine(text: string, cat?: RemarkCategory): string {
   if (cat === 'hindi' || /(है|हैं)\s*[।.]?\s*$/.test(text)) return hindiFeminine(text);
   return marathiFeminine(text);
 }
+
+const DUAL = /([\u0900-\u097F]+)\/([\u0900-\u097F]+)/g;
+
+/**
+ * Boy's and girl's forms of a ready-made remark: "करतो/करते" picks the
+ * first word for a boy and the second for a girl (the rest of the girl's form
+ * as toFeminine() makes it); a pair [मुलगा, मुलगी] is used as it is.
+ */
+export function genderForms(entry: string | [string, string], cat?: RemarkCategory): { text: string; textF: string } {
+  if (Array.isArray(entry)) return { text: entry[0], textF: entry[1] };
+  if (!/[\u0900-\u097F]\/[\u0900-\u097F]/.test(entry)) return { text: entry, textF: toFeminine(entry, cat) };
+  return { text: entry.replace(DUAL, '$1'), textF: toFeminine(entry.replace(DUAL, '$2'), cat) };
+}
